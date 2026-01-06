@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Photo Converter UI</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="layout">
+
+    <!-- LEFT PANEL -->
+    <div class="left-panel">
+        <div class="photo-wrapper">
+            <div class="photo-holder" id="photo-holder">
+                <p>Photo Preview</p>
+            </div>
+
+            <div class="action-buttons">
+                <button class="btn pink" id="upload-btn">Upload Photo</button>
+                <button class="btn pink" id="convert-btn">Convert New</button>
+            </div>
+
+            <input type="file" id="file-input" accept="image/*" style="display:none">
+        </div>
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <div class="right-panel">
+        <div class="recent-list" id="recent-list">
+            <div class="recent-title">
+                <h3>Recent Edits</h3>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+/* ---------- ELEMENTS ---------- */
+const uploadBtn = document.getElementById("upload-btn");
+const convertBtn = document.getElementById("convert-btn");
+const fileInput = document.getElementById("file-input");
+const photoHolder = document.getElementById("photo-holder");
+const recentList = document.getElementById("recent-list");
+
+let currentFile = null;
+let currentImageDataUrl = null;
+
+/* ---------- UTILS ---------- */
+function clearPhotoHolder() {
+    while (photoHolder.firstChild) photoHolder.removeChild(photoHolder.firstChild);
+}
+
+/* ---------- UPLOAD ---------- */
+uploadBtn.onclick = () => fileInput.click();
+
+fileInput.onchange = e => {
+    currentFile = e.target.files[0];
+    if (!currentFile) return;
+
+    const reader = new FileReader();
+    reader.onload = ev => {
+        currentImageDataUrl = ev.target.result;
+        clearPhotoHolder();
+
+        const img = document.createElement("img");
+        img.src = currentImageDataUrl;
+        img.style.width = "100%";
+        img.style.height = "100%";
+        img.style.objectFit = "contain";
+        img.style.borderRadius = "20px";
+
+        photoHolder.appendChild(img);
+    };
+    reader.readAsDataURL(currentFile);
+};
+
+/* ---------- BACKEND CALL (NO CORS) ---------- */
+async function getAIAnalysis(imageFile) {
+    const formData = new FormData();
+    formData.append("image", imageFile);
+
+    const res = await fetch("/analyze-image", {
+        method: "POST",
+        body: formData
+    });
+
+    return await res.json();
+}
+
+/* ---------- CONVERT ---------- */
+convertBtn.onclick = async () => {
+    if (!currentFile) {
+        alert("Please upload an image first.");
+        return;
+    }
+
+    convertBtn.disabled = true;
+    convertBtn.innerText = "Analyzing...";
+
+    try {
+        const aiData = await getAIAnalysis(currentFile);
+        const palette = aiData.palette;
+        const date = new Date().toLocaleString();
+
+        let paletteHTML = `<div style="display:flex; gap:12px; margin-top:8px;">`;
+        palette.forEach(hex => {
+            paletteHTML += `
+            <div style="text-align:center; font-size:10px;">
+                <div style="
+                    width:28px;
+                    height:28px;
+                    border-radius:4px;
+                    background:${hex};
+                    border:1px solid #222;
+                    margin-bottom:4px;
+                "></div>
+                <span style="color:#ccc; font-family:monospace;">${hex}</span>
+            </div>`;
+        });
+        paletteHTML += `</div>`;
+
+        const aiInfoHTML = `
+            <div style="margin-top:8px; font-size:12px; color:#ddd;">
+                <p><strong>${aiData.title}</strong></p>
+                <p>${aiData.description}</p>
+                <ul style="padding-left:18px;">
+                    ${aiData.suggestions.map(s => `<li>${s}</li>`).join("")}
+                </ul>
+            </div>
+        `;
+
+        const item = document.createElement("div");
+        item.className = "recent-item";
+
+        item.innerHTML = `
+            <div class="thumb">
+                <img src="${currentImageDataUrl}" style="width:100%; height:100%; object-fit:cover; border-radius:10px;">
+            </div>
+
+            <div class="thumb-info">
+                <p><strong>Date:</strong> ${date}</p>
+                ${paletteHTML}
+                ${aiInfoHTML}
+            </div>
+
+            <div class="action-box">
+                <button class="icon-btn view-btn">👁</button>
+                <button class="icon-btn download-btn">⬇</button>
+                <button class="icon-btn delete-btn">✖</button>
+            </div>
+        `;
+
+        recentList.insertBefore(item, recentList.children[1] || null);
+
+        item.querySelector(".view-btn").onclick = () => {
+            clearPhotoHolder();
+            const img = document.createElement("img");
+            img.src = currentImageDataUrl;
+            img.style.width = "100%";
+            img.style.height = "100%";
+            img.style.objectFit = "contain";
+            img.style.borderRadius = "20px";
+            photoHolder.appendChild(img);
+        };
+
+        item.querySelector(".download-btn").onclick = () => {
+            const a = document.createElement("a");
+            a.href = currentImageDataUrl;
+            a.download = "palette-image.png";
+            a.click();
+        };
+
+        item.querySelector(".delete-btn").onclick = () => item.remove();
+
+    } catch (err) {
+        alert("AI analysis failed.");
+        console.error(err);
+    }
+
+    convertBtn.disabled = false;
+    convertBtn.innerText = "Convert New";
+};
+</script>
+
+</body>
+</html>
